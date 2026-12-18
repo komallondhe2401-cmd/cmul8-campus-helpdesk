@@ -109,10 +109,34 @@ createServer(async (req, res) => {
       try {
         input = await readBody(req);
       } catch {
-        return json(res, 400, {error: 'Invalid request body'});
+        return json(res, 400, {error: 'Request body must be valid JSON and no larger than 8 KB'});
       }
-      // TODO: Validate input, save the claim and return a useful response.
-      return json(res, 501, {error: 'Claim is not implemented yet'});
+      if (!input || typeof input !== 'object' || Array.isArray(input)) {
+        return json(res, 400, {error: 'Request body must be a JSON object with ticketId and volunteerName'});
+      }
+      if (!Number.isSafeInteger(input.ticketId) || input.ticketId < 1) {
+        return json(res, 400, {error: 'ticketId must be a positive integer'});
+      }
+      if (typeof input.volunteerName !== 'string' || input.volunteerName.trim() === '') {
+        return json(res, 400, {error: 'volunteerName is required and cannot be blank'});
+      }
+
+      const ticket = db.prepare('SELECT id FROM tickets WHERE id = ?').get(input.ticketId);
+      if (!ticket) {
+        return json(res, 404, {error: 'Ticket not found'});
+      }
+
+      const result = db.prepare(`
+        UPDATE tickets
+        SET status = 'In progress', owner = ?
+        WHERE id = ? AND status = 'Open'
+      `).run(input.volunteerName.trim(), input.ticketId);
+      if (result.changes === 0) {
+        return json(res, 409, {error: 'Ticket is no longer available to claim'});
+      }
+
+      const claimedTicket = db.prepare('SELECT * FROM tickets WHERE id = ?').get(input.ticketId);
+      return json(res, 200, claimedTicket);
     }
     json(res, 404, {error: 'Unknown route'});
   } catch (error) {

@@ -60,7 +60,7 @@
     .ticket-id { grid-area: id; color: var(--muted); font-size: 12px; font-weight: 700; }
     .ticket-title { grid-area: title; overflow-wrap: anywhere; color: var(--navy); font-size: 14px; font-weight: 650; }
     .ticket-room { grid-area: room; }
-    .ticket-owner { grid-area: owner; }
+    .ticket-owner { grid-area: owner; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .ticket-room, .ticket-owner { overflow-wrap: anywhere; color: #53636e; font-size: 13px; }
     .ticket-row .status { grid-area: status; }
     .status { display: inline-flex; width: fit-content; align-items: center; gap: 7px; border-radius: 999px; padding: 6px 9px; background: #f1f4f3; color: #596973; font-size: 11px; font-weight: 700; white-space: nowrap; }
@@ -82,6 +82,18 @@
     .submit-button:hover { background: #116747; }
     .submit-button:disabled { cursor: wait; opacity: .7; }
     .form-hint { margin: 13px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .claim-button { border: 1px solid #cfe5d9; border-radius: 7px; padding: 6px 10px; background: #f0f8f3; color: #176b4d; font-size: 12px; font-weight: 700; }
+    .claim-button:hover { border-color: #9dcdb4; background: #e6f4eb; }
+    .claim-dialog { width: min(420px, calc(100% - 32px)); border: 1px solid var(--line); border-radius: 14px; padding: 24px; color: var(--navy); box-shadow: 0 20px 60px rgb(23 43 59 / 20%); }
+    .claim-dialog::backdrop { background: rgb(17 35 46 / 42%); }
+    .claim-dialog h2 { margin-bottom: 7px; }
+    .claim-dialog p { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
+    .claim-dialog-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 20px; }
+    .claim-dialog-actions button { min-height: 40px; border-radius: 8px; padding: 0 14px; font-size: 13px; font-weight: 700; }
+    .claim-cancel { border: 1px solid var(--line); background: #fff; color: #53636e; }
+    .claim-submit { border: 0; background: var(--green); color: #fff; }
+    .claim-submit:hover { background: #116747; }
+    .claim-dialog-actions button:disabled { cursor: wait; opacity: .7; }
 
     .message { margin: 0 0 22px; border: 1px solid transparent; border-radius: 9px; padding: 12px 15px; font-size: 13px; }
     .message:empty { display: none; }
@@ -173,6 +185,21 @@
     </div>
   </main>
 
+  <dialog id="claim-dialog" class="claim-dialog" aria-labelledby="claim-dialog-title">
+    <form id="claim-form">
+      <h2 id="claim-dialog-title">Claim ticket</h2>
+      <p>Enter your name to take responsibility for this ticket.</p>
+      <div class="field">
+        <label for="volunteer-name">Volunteer name</label>
+        <input id="volunteer-name" name="volunteerName" type="text" autocomplete="name" required>
+      </div>
+      <div class="claim-dialog-actions">
+        <button id="claim-cancel" class="claim-cancel" type="button">Cancel</button>
+        <button id="claim-submit" class="claim-submit" type="submit">Claim ticket</button>
+      </div>
+    </form>
+  </dialog>
+
   <script>
     const list = document.querySelector('#tickets');
     const message = document.querySelector('#message');
@@ -232,7 +259,17 @@
 
         const owner = document.createElement('span');
         owner.className = 'ticket-owner';
-        owner.textContent = ticket.owner == null || ticket.owner === '' ? 'Unclaimed' : ticket.owner;
+        const ownerName = document.createElement('span');
+        ownerName.textContent = ticket.owner == null || ticket.owner === '' ? 'Unclaimed' : ticket.owner;
+        owner.append(ownerName);
+        if (status === 'open') {
+          const claimButton = document.createElement('button');
+          claimButton.className = 'claim-button';
+          claimButton.type = 'button';
+          claimButton.textContent = 'Claim';
+          claimButton.addEventListener('click', () => openClaimDialog(ticket.id));
+          owner.append(claimButton);
+        }
 
         row.append(id, title, room, badge, owner);
         list.append(row);
@@ -266,6 +303,88 @@
         filterButtons.forEach(tab => tab.setAttribute('aria-pressed', String(tab === button)));
         renderTickets();
       });
+    });
+
+    const claimDialog = document.querySelector('#claim-dialog');
+    const claimForm = document.querySelector('#claim-form');
+    const volunteerInput = document.querySelector('#volunteer-name');
+    const claimSubmit = document.querySelector('#claim-submit');
+    const claimCancel = document.querySelector('#claim-cancel');
+    let claimingTicketId = null;
+    let claimInProgress = false;
+
+    function openClaimDialog(ticketId) {
+      if (claimInProgress) return;
+      claimingTicketId = ticketId;
+      claimForm.reset();
+      claimDialog.showModal();
+      volunteerInput.focus();
+    }
+
+    claimCancel.addEventListener('click', () => {
+      claimDialog.close();
+      claimingTicketId = null;
+    });
+
+    claimDialog.addEventListener('cancel', event => {
+      if (claimInProgress) event.preventDefault();
+      else claimingTicketId = null;
+    });
+
+    claimForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (claimInProgress || claimingTicketId == null) return;
+
+      const ticketId = claimingTicketId;
+      claimInProgress = true;
+      volunteerInput.disabled = true;
+      claimSubmit.disabled = true;
+      claimCancel.disabled = true;
+      claimSubmit.textContent = 'Claiming...';
+
+      try {
+        const response = await fetch('/claim', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticketId, volunteerName: volunteerInput.value })
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          const errorMessage = typeof result.error === 'string'
+            ? result.error
+            : 'Could not claim ticket. Please try again.';
+          if (response.status === 409) {
+            claimDialog.close();
+            claimingTicketId = null;
+            try {
+              await loadTickets();
+              setMessage(errorMessage, 'error');
+            } catch (error) {
+              setMessage(`${errorMessage}. ${error.message}`, 'error');
+            }
+          } else {
+            setMessage(errorMessage, 'error');
+          }
+          return;
+        }
+
+        claimDialog.close();
+        claimingTicketId = null;
+        try {
+          await loadTickets();
+          setMessage(`Ticket #${ticketId} is now assigned to ${result.owner}.`, 'success');
+        } catch (error) {
+          setMessage(`Claim succeeded, but the queue could not be refreshed. ${error.message}`, 'error');
+        }
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : 'Could not claim ticket. Please try again.', 'error');
+      } finally {
+        claimInProgress = false;
+        volunteerInput.disabled = false;
+        claimSubmit.disabled = false;
+        claimCancel.disabled = false;
+        claimSubmit.textContent = 'Claim ticket';
+      }
     });
 
     const reportForm = document.querySelector('#report-form');
