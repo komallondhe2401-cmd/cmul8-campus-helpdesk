@@ -23,7 +23,7 @@
     * { box-sizing: border-box; }
 
     body { margin: 0; min-width: 320px; background: #f5f8f6; }
-    button, input { font: inherit; }
+    button, input, textarea { font: inherit; }
     button { cursor: pointer; }
 
     .shell { width: min(1120px, calc(100% - 48px)); margin: 0 auto; padding: 38px 0 64px; }
@@ -58,7 +58,8 @@
     .ticket-row { display: grid; grid-template-columns: 76px minmax(0, 1.5fr) minmax(92px, .7fr) minmax(108px, .8fr) minmax(100px, .9fr); grid-template-areas: "id title room status owner"; align-items: center; gap: 14px; min-height: 76px; padding: 14px 24px; border-bottom: 1px solid #edf1ef; }
     .ticket-row:last-child { border-bottom: 0; }
     .ticket-id { grid-area: id; color: var(--muted); font-size: 12px; font-weight: 700; }
-    .ticket-title { grid-area: title; overflow-wrap: anywhere; color: var(--navy); font-size: 14px; font-weight: 650; }
+    .ticket-title { grid-area: title; display: grid; gap: 5px; overflow-wrap: anywhere; color: var(--navy); font-size: 14px; font-weight: 650; }
+    .ticket-resolution-note { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.4; }
     .ticket-room { grid-area: room; }
     .ticket-owner { grid-area: owner; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .ticket-room, .ticket-owner { overflow-wrap: anywhere; color: #53636e; font-size: 13px; }
@@ -76,18 +77,21 @@
     .field { display: grid; gap: 7px; margin-bottom: 17px; }
     .field label { color: #344957; font-size: 13px; font-weight: 650; }
     .field input { width: 100%; min-height: 43px; border: 1px solid #d8e1dd; border-radius: 8px; padding: 10px 12px; outline: none; background: #fff; color: var(--navy); font-size: 14px; }
+    .field textarea { width: 100%; min-height: 110px; border: 1px solid #d8e1dd; border-radius: 8px; padding: 10px 12px; outline: none; background: #fff; color: var(--navy); font-size: 14px; resize: vertical; }
     .field input::placeholder { color: #a0aaa6; }
-    .field input:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgb(22 122 87 / 11%); }
+    .field input:focus, .field textarea:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgb(22 122 87 / 11%); }
     .submit-button { width: 100%; min-height: 43px; margin-top: 2px; border: 0; border-radius: 8px; background: var(--green); color: #fff; font-size: 14px; font-weight: 700; transition: background .15s ease; }
     .submit-button:hover { background: #116747; }
     .submit-button:disabled { cursor: wait; opacity: .7; }
     .form-hint { margin: 13px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
     .claim-button { border: 1px solid #cfe5d9; border-radius: 7px; padding: 6px 10px; background: #f0f8f3; color: #176b4d; font-size: 12px; font-weight: 700; }
     .claim-button:hover { border-color: #9dcdb4; background: #e6f4eb; }
-    .claim-dialog { width: min(420px, calc(100% - 32px)); border: 1px solid var(--line); border-radius: 14px; padding: 24px; color: var(--navy); box-shadow: 0 20px 60px rgb(23 43 59 / 20%); }
-    .claim-dialog::backdrop { background: rgb(17 35 46 / 42%); }
-    .claim-dialog h2 { margin-bottom: 7px; }
-    .claim-dialog p { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
+    .resolve-button { border: 1px solid #cfe5d9; border-radius: 7px; padding: 6px 10px; background: var(--green); color: #fff; font-size: 12px; font-weight: 700; }
+    .resolve-button:hover { background: #116747; }
+    .claim-dialog, .resolve-dialog { width: min(420px, calc(100% - 32px)); border: 1px solid var(--line); border-radius: 14px; padding: 24px; color: var(--navy); box-shadow: 0 20px 60px rgb(23 43 59 / 20%); }
+    .claim-dialog::backdrop, .resolve-dialog::backdrop { background: rgb(17 35 46 / 42%); }
+    .claim-dialog h2, .resolve-dialog h2 { margin-bottom: 7px; }
+    .claim-dialog p, .resolve-dialog p { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
     .claim-dialog-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 20px; }
     .claim-dialog-actions button { min-height: 40px; border-radius: 8px; padding: 0 14px; font-size: 13px; font-weight: 700; }
     .claim-cancel { border: 1px solid var(--line); background: #fff; color: #53636e; }
@@ -200,6 +204,21 @@
     </form>
   </dialog>
 
+  <dialog id="resolve-dialog" class="resolve-dialog" aria-labelledby="resolve-dialog-title">
+    <form id="resolve-form">
+      <h2 id="resolve-dialog-title">Resolve ticket</h2>
+      <p>Describe how the issue was fixed.</p>
+      <div class="field">
+        <label for="resolution-note">Resolution note</label>
+        <textarea id="resolution-note" name="resolution_note" required></textarea>
+      </div>
+      <div class="claim-dialog-actions">
+        <button id="resolve-cancel" class="claim-cancel" type="button">Cancel</button>
+        <button id="resolve-submit" class="claim-submit" type="submit">Resolve ticket</button>
+      </div>
+    </form>
+  </dialog>
+
   <script>
     const list = document.querySelector('#tickets');
     const message = document.querySelector('#message');
@@ -244,15 +263,23 @@
         id.className = 'ticket-id';
         id.textContent = `#${ticket.id}`;
 
-        const title = document.createElement('span');
+        const status = ticketStatus(ticket);
+        const title = document.createElement('div');
         title.className = 'ticket-title';
-        title.textContent = ticket.title;
+        const titleText = document.createElement('span');
+        titleText.textContent = ticket.title;
+        title.append(titleText);
+        if (status === 'resolved' && typeof ticket.resolution_note === 'string' && ticket.resolution_note.trim() !== '') {
+          const resolutionNote = document.createElement('span');
+          resolutionNote.className = 'ticket-resolution-note';
+          resolutionNote.textContent = ticket.resolution_note;
+          title.append(resolutionNote);
+        }
 
         const room = document.createElement('span');
         room.className = 'ticket-room';
         room.textContent = ticket.room || 'Room not provided';
 
-        const status = ticketStatus(ticket);
         const badge = document.createElement('span');
         badge.className = `status status-${status.replace(' ', '-')}`;
         badge.textContent = status === 'in progress' ? 'In progress' : status[0].toUpperCase() + status.slice(1);
@@ -269,6 +296,13 @@
           claimButton.textContent = 'Claim';
           claimButton.addEventListener('click', () => openClaimDialog(ticket.id));
           owner.append(claimButton);
+        } else if (status === 'in progress') {
+          const resolveButton = document.createElement('button');
+          resolveButton.className = 'resolve-button';
+          resolveButton.type = 'button';
+          resolveButton.textContent = 'Resolve';
+          resolveButton.addEventListener('click', () => openResolveDialog(ticket.id));
+          owner.append(resolveButton);
         }
 
         row.append(id, title, room, badge, owner);
@@ -384,6 +418,88 @@
         claimSubmit.disabled = false;
         claimCancel.disabled = false;
         claimSubmit.textContent = 'Claim ticket';
+      }
+    });
+
+    const resolveDialog = document.querySelector('#resolve-dialog');
+    const resolveForm = document.querySelector('#resolve-form');
+    const resolutionInput = document.querySelector('#resolution-note');
+    const resolveSubmit = document.querySelector('#resolve-submit');
+    const resolveCancel = document.querySelector('#resolve-cancel');
+    let resolvingTicketId = null;
+    let resolveInProgress = false;
+
+    function openResolveDialog(ticketId) {
+      if (resolveInProgress) return;
+      resolvingTicketId = ticketId;
+      resolveForm.reset();
+      resolveDialog.showModal();
+      resolutionInput.focus();
+    }
+
+    resolveCancel.addEventListener('click', () => {
+      resolveDialog.close();
+      resolvingTicketId = null;
+    });
+
+    resolveDialog.addEventListener('cancel', event => {
+      if (resolveInProgress) event.preventDefault();
+      else resolvingTicketId = null;
+    });
+
+    resolveForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (resolveInProgress || resolvingTicketId == null) return;
+
+      const ticketId = resolvingTicketId;
+      resolveInProgress = true;
+      resolutionInput.disabled = true;
+      resolveSubmit.disabled = true;
+      resolveCancel.disabled = true;
+      resolveSubmit.textContent = 'Resolving...';
+
+      try {
+        const response = await fetch('/resolve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: ticketId, resolution_note: resolutionInput.value })
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          const errorMessage = typeof result.error === 'string'
+            ? result.error
+            : 'Could not resolve ticket. Please try again.';
+          if (response.status === 409) {
+            resolveDialog.close();
+            resolvingTicketId = null;
+            try {
+              await loadTickets();
+              setMessage(errorMessage, 'error');
+            } catch (error) {
+              setMessage(`${errorMessage}. ${error.message}`, 'error');
+            }
+          } else {
+            setMessage(errorMessage, 'error');
+          }
+          return;
+        }
+
+        resolveDialog.close();
+        resolvingTicketId = null;
+        try {
+          await loadTickets();
+          setMessage(`Ticket #${ticketId} has been resolved.`, 'success');
+        } catch (error) {
+          setMessage(`Ticket #${ticketId} was resolved, but the queue could not be refreshed. ${error.message}`, 'error');
+        }
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : 'Could not resolve ticket. Please try again.', 'error');
+      } finally {
+        resolveInProgress = false;
+        resolutionInput.disabled = false;
+        resolveSubmit.disabled = false;
+        resolveCancel.disabled = false;
+        resolveSubmit.textContent = 'Resolve ticket';
       }
     });
 

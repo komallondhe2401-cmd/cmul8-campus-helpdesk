@@ -21,10 +21,11 @@ try {
   const ticketColumns = new Set(
     db.prepare('PRAGMA table_info(tickets)').all().map(column => column.name)
   );
+  const addedStatusColumn = !ticketColumns.has('status');
   if (!ticketColumns.has('room')) {
     db.exec("ALTER TABLE tickets ADD COLUMN room TEXT NOT NULL DEFAULT 'Not specified'");
   }
-  if (!ticketColumns.has('status')) {
+  if (addedStatusColumn) {
     db.exec("ALTER TABLE tickets ADD COLUMN status TEXT NOT NULL DEFAULT 'Open'");
   }
   if (!ticketColumns.has('resolution_note')) {
@@ -32,14 +33,11 @@ try {
   }
 
   db.exec(`
-    INSERT OR IGNORE INTO tickets (id, title, owner) VALUES
-      (1, 'Printer offline', NULL),
-      (2, 'Projector flickers', 'Mira'),
-      (3, 'Printer offline', NULL),
-      (4, 'Wi-Fi drops in Room 6', NULL);
-    UPDATE tickets
-    SET status = CASE id WHEN 2 THEN 'In progress' ELSE 'Open' END
-    WHERE id IN (1, 2, 3, 4);
+    INSERT OR IGNORE INTO tickets (id, title, owner, status) VALUES
+      (1, 'Printer offline', NULL, 'Open'),
+      (2, 'Projector flickers', 'Mira', 'In progress'),
+      (3, 'Printer offline', NULL, 'Open'),
+      (4, 'Wi-Fi drops in Room 6', NULL, 'Open');
     UPDATE tickets
     SET room = 'Room 6'
     WHERE id = 4 AND (room IS NULL OR trim(room) = '' OR room = 'Not specified');
@@ -47,6 +45,13 @@ try {
     SET room = 'Not specified'
     WHERE room IS NULL OR trim(room) = '';
   `);
+  if (addedStatusColumn) {
+    db.exec(`
+      UPDATE tickets
+      SET status = CASE id WHEN 2 THEN 'In progress' ELSE 'Open' END
+      WHERE id IN (1, 2, 3, 4);
+    `);
+  }
   db.exec('COMMIT');
 } catch (error) {
   db.exec('ROLLBACK');
@@ -137,6 +142,40 @@ createServer(async (req, res) => {
 
       const claimedTicket = db.prepare('SELECT * FROM tickets WHERE id = ?').get(input.ticketId);
       return json(res, 200, claimedTicket);
+    }
+    if (req.method === 'POST' && path === '/resolve') {
+      let input;
+      try {
+        input = await readBody(req);
+      } catch {
+        return json(res, 400, {error: 'Request body must be valid JSON and no larger than 8 KB'});
+      }
+      if (!input || typeof input !== 'object' || Array.isArray(input)) {
+        return json(res, 400, {error: 'Request body must be a JSON object with id and resolution_note'});
+      }
+      if (!Number.isSafeInteger(input.id) || input.id < 1) {
+        return json(res, 400, {error: 'id must be a positive integer'});
+      }
+      if (typeof input.resolution_note !== 'string' || input.resolution_note.trim() === '') {
+        return json(res, 400, {error: 'resolution_note is required and cannot be blank'});
+      }
+
+      const ticket = db.prepare('SELECT id FROM tickets WHERE id = ?').get(input.id);
+      if (!ticket) {
+        return json(res, 404, {error: 'Ticket not found'});
+      }
+
+      const result = db.prepare(`
+        UPDATE tickets
+        SET status = 'Resolved', resolution_note = ?
+        WHERE id = ? AND status = 'In progress'
+      `).run(input.resolution_note.trim(), input.id);
+      if (result.changes === 0) {
+        return json(res, 409, {error: 'Ticket is no longer in progress and cannot be resolved'});
+      }
+
+      const resolvedTicket = db.prepare('SELECT * FROM tickets WHERE id = ?').get(input.id);
+      return json(res, 200, resolvedTicket);
     }
     json(res, 404, {error: 'Unknown route'});
   } catch (error) {
