@@ -5,18 +5,53 @@ import { DatabaseSync } from 'node:sqlite';
 
 const page = new URL('./index.html', import.meta.url);
 const db = new DatabaseSync(fileURLToPath(new URL('./desk.sqlite', import.meta.url)));
-db.exec(`
-  CREATE TABLE IF NOT EXISTS tickets (
-    id INTEGER PRIMARY KEY,
-    title TEXT NOT NULL,
-    owner TEXT
+db.exec('BEGIN IMMEDIATE');
+try {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS tickets (
+      id INTEGER PRIMARY KEY,
+      title TEXT NOT NULL,
+      owner TEXT,
+      room TEXT NOT NULL DEFAULT 'Not specified',
+      status TEXT NOT NULL DEFAULT 'Open',
+      resolution_note TEXT
+    );
+  `);
+
+  const ticketColumns = new Set(
+    db.prepare('PRAGMA table_info(tickets)').all().map(column => column.name)
   );
-  INSERT OR IGNORE INTO tickets (id, title, owner) VALUES
-    (1, 'Printer offline', NULL),
-    (2, 'Projector flickers', 'Mira'),
-    (3, 'Printer offline', NULL),
-    (4, 'Wi-Fi drops in Room 6', NULL);
-`);
+  if (!ticketColumns.has('room')) {
+    db.exec("ALTER TABLE tickets ADD COLUMN room TEXT NOT NULL DEFAULT 'Not specified'");
+  }
+  if (!ticketColumns.has('status')) {
+    db.exec("ALTER TABLE tickets ADD COLUMN status TEXT NOT NULL DEFAULT 'Open'");
+  }
+  if (!ticketColumns.has('resolution_note')) {
+    db.exec('ALTER TABLE tickets ADD COLUMN resolution_note TEXT');
+  }
+
+  db.exec(`
+    INSERT OR IGNORE INTO tickets (id, title, owner) VALUES
+      (1, 'Printer offline', NULL),
+      (2, 'Projector flickers', 'Mira'),
+      (3, 'Printer offline', NULL),
+      (4, 'Wi-Fi drops in Room 6', NULL);
+    UPDATE tickets
+    SET status = CASE id WHEN 2 THEN 'In progress' ELSE 'Open' END
+    WHERE id IN (1, 2, 3, 4);
+    UPDATE tickets
+    SET room = 'Room 6'
+    WHERE id = 4 AND (room IS NULL OR trim(room) = '' OR room = 'Not specified');
+    UPDATE tickets
+    SET room = 'Not specified'
+    WHERE room IS NULL OR trim(room) = '';
+  `);
+  db.exec('COMMIT');
+} catch (error) {
+  db.exec('ROLLBACK');
+  throw error;
+}
 
 function json(res, status, data) {
   res.writeHead(status, {'Content-Type': 'application/json'});
@@ -42,6 +77,32 @@ createServer(async (req, res) => {
     }
     if (req.method === 'GET' && path === '/tickets') {
       return json(res, 200, db.prepare('SELECT * FROM tickets ORDER BY id').all());
+    }
+    if (req.method === 'POST' && path === '/tickets') {
+      let input;
+      try {
+        input = await readBody(req);
+      } catch {
+        return json(res, 400, {error: 'Request body must be valid JSON and no larger than 8 KB'});
+      }
+      if (!input || typeof input !== 'object' || Array.isArray(input)) {
+        return json(res, 400, {error: 'Request body must be a JSON object with title and room'});
+      }
+      if (typeof input.title !== 'string' || input.title.trim() === '') {
+        return json(res, 400, {error: 'Title is required and cannot be blank'});
+      }
+      if (typeof input.room !== 'string' || input.room.trim() === '') {
+        return json(res, 400, {error: 'Room is required and cannot be blank'});
+      }
+
+      const title = input.title.trim();
+      const room = input.room.trim();
+      const result = db.prepare(`
+        INSERT INTO tickets (title, owner, room, status, resolution_note)
+        VALUES (?, NULL, ?, 'Open', NULL)
+      `).run(title, room);
+      const ticket = db.prepare('SELECT * FROM tickets WHERE id = ?').get(result.lastInsertRowid);
+      return json(res, 201, ticket);
     }
     if (req.method === 'POST' && path === '/claim') {
       let input;
