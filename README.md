@@ -80,7 +80,7 @@ Copy the printed URL and token into the Vercel project settings as environment v
 
 Then:
 
-1. Import this repository into Vercel. Set **Root Directory** to the repository root and **Framework Preset** to **Other**. Keep `index.html` and the `api/` directory at that root. Vercel's default routing serves `index.html` at `/` and deploys `api/tickets.js`, `api/claim.js`, and `api/resolve.js` as Node.js serverless functions at `/api/tickets`, `/api/claim`, and `/api/resolve`.
+1. Import this repository into Vercel. Set **Root Directory** to the repository root. `vercel.json` selects the **Other** preset and disables framework build-command detection. Keep `index.html` and the `api/` directory at that root. Vercel's default routing serves `index.html` at `/` and deploys `api/tickets.js`, `api/claim.js`, and `api/resolve.js` as Node.js serverless functions at `/api/tickets`, `/api/claim`, and `/api/resolve`.
 2. Do not add a custom **Output Directory**, rewrite, or route that sends `/api/*` to `index.html`; these can override Vercel's API-function routing. `vercel.json` is intentionally omitted so the default function discovery applies.
 3. Set the project Node.js version to 22.x or newer. Vercel installs dependencies from `package.json`/`package-lock.json`; no persistent server start command is needed.
 4. Add the environment variables above and deploy. You can also deploy from a linked local checkout with `npm.cmd run deploy`; the first deployment may ask you to log in and link the Vercel project.
