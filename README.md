@@ -80,10 +80,11 @@ Copy the printed URL and token into the Vercel project settings as environment v
 
 Then:
 
-1. Import this repository into Vercel. Set **Root Directory** to the repository root and **Framework Preset** to **Other**. The committed `vercel.json` explicitly builds the root `index.html` as static content and files under `api/` as Node.js serverless functions, with API routes matched before the root page.
-2. Set the project Node.js version to 22.x or newer. Vercel installs dependencies from `package.json`/`package-lock.json`; no persistent server start command is needed. Leave any custom Output Directory override unset so it does not hide the root page or `api/` functions.
-3. Add the environment variables above and deploy. You can also deploy from a linked local checkout with `npm.cmd run deploy`; the first deployment may ask you to log in and link the Vercel project.
-4. Open the public deployment and verify ticket creation, competing claims, resolution, filters, and persistence after redeployment.
+1. Import this repository into Vercel. Set **Root Directory** to the repository root and **Framework Preset** to **Other**. Keep `index.html` and the `api/` directory at that root. Vercel's default routing serves `index.html` at `/` and deploys `api/tickets.js`, `api/claim.js`, and `api/resolve.js` as Node.js serverless functions at `/api/tickets`, `/api/claim`, and `/api/resolve`.
+2. Do not add a custom **Output Directory**, rewrite, or route that sends `/api/*` to `index.html`; these can override Vercel's API-function routing. `vercel.json` is intentionally omitted so the default function discovery applies.
+3. Set the project Node.js version to 22.x or newer. Vercel installs dependencies from `package.json`/`package-lock.json`; no persistent server start command is needed.
+4. Add the environment variables above and deploy. You can also deploy from a linked local checkout with `npm.cmd run deploy`; the first deployment may ask you to log in and link the Vercel project.
+5. Open the public deployment and verify ticket creation, competing claims, resolution, filters, and persistence after redeployment.
 
 Initialization is non-destructive: it creates the table if missing, adds missing columns to older schemas, and inserts sample ticket IDs 1–4 only when those IDs do not already exist. Existing Turso ticket rows are not replaced. The ignored local `desk.sqlite` is not automatically copied into Turso; if you need its current data in production, migrate/export it separately before directing users to the production app.
 
