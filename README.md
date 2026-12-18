@@ -16,20 +16,39 @@ You are working directly with Riya, who runs a campus help desk. Turn her messag
 2. Read the client message and inspect the starter. Identify two clues that affect your design. Decide what you would ask Riya and what you will assume.
 3. Build in your copy. Use a coding agent for at least one step. Make meaningful commits as you work and push them to your copy. Save an example of an agent suggestion you checked.
 
-## 2. Run the starter
+## 2. Run locally
 
-Use Node.js 22.13+ or 24 LTS with built-in SQLite. No package installation is needed.
+Use Node.js 22.13 or newer. Install dependencies and create a local environment file:
 
-```sh
-node server.mjs
+```powershell
+npm.cmd install
+Set-Content -Encoding Ascii .env.local "TURSO_DATABASE_URL=file:./local.db"
+npm.cmd run local
 ```
 
-Open http://127.0.0.1:3030. You should see four sample tickets. A SQLite experimental warning is normal on some Node versions. Refresh after HTML edits. Restart Node after server edits.
+Open the local URL printed by Vercel CLI (usually http://localhost:3000). The local `file:` URL uses `@libsql/client` with an SQLite database in the project directory; no Turso account or auth token is needed for local testing. `.env.local` and the local database are ignored by Git. The script is called `local` rather than `dev` to avoid Vercel CLI recursively invoking itself. On Windows, Vercel CLI may need permission to create symlinks for its runtime cache; enable Developer Mode, run the terminal with symlink privileges, or use WSL if `vercel dev` reports `EPERM` while creating symlinks.
 
-- `index.html` renders the queue. `server.mjs` serves the page and creates `desk.sqlite` locally.
-- `GET /tickets` returns tickets with an ID, title and owner. A null owner means unclaimed. Ticket #2 already belongs to Mira.
-- `POST /claim` reads JSON but deliberately returns 501 until you implement it. Choose the other routes and fields.
-- If you change the schema, document how to start from a fresh copy. For a clean local demo, stop Node and rename the database to an unused backup name.
+The app uses Vercel functions in `api/`: `GET`/`POST /api/tickets`, `POST /api/claim`, and `POST /api/resolve`. The first request creates the table, adds missing columns to an older table, and inserts any missing sample IDs without replacing existing tickets.
+
+To verify Turso connectivity locally, create or update `.env` using [.env.example](./.env.example) with `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`, then run:
+
+```powershell
+npm.cmd run test:turso
+```
+
+The test loads `.env` through dotenv and runs only `SELECT 1`; it does not initialize the schema or read or change ticket records. It prints a generic failure message and never prints the token.
+
+To test the workflow locally, use a second PowerShell window while `npm.cmd run local` is running:
+
+```powershell
+$tickets = Invoke-RestMethod http://localhost:3000/api/tickets
+$created = Invoke-RestMethod -Method Post -Uri http://localhost:3000/api/tickets -ContentType "application/json" -Body '{"title":"Test duplicate-title ticket","room":"Library 204"}'
+$claimed = Invoke-RestMethod -Method Post -Uri http://localhost:3000/api/claim -ContentType "application/json" -Body ("{{`"ticketId`":{0},`"volunteerName`":`"Test volunteer`"}}" -f $created.id)
+$resolved = Invoke-RestMethod -Method Post -Uri http://localhost:3000/api/resolve -ContentType "application/json" -Body ("{{`"id`":{0},`"resolution_note`":`"Test fix completed`"}}" -f $created.id)
+Invoke-RestMethod http://localhost:3000/api/tickets
+```
+
+Confirm the created ID is new, the status moves from Open to In progress to Resolved, the owner remains `Test volunteer`, and the resolution note is retained. Submit another ticket with the same title to confirm IDs remain unique. Try blank title/room/name/note values and repeat the claim and resolution requests; the API should reject them or return a conflict. In the browser, test all four filters and confirm each status count reflects the full queue.
 
 ## 3. Build the volunteer workflow
 
@@ -42,40 +61,37 @@ Open http://127.0.0.1:3030. You should see four sample tickets. A SQLite experim
 
 Treat the unowned sample rows as open and Mira’s row as in progress. Use a placeholder for missing sample rooms. Keep the same ticket IDs.
 
-Build the page, server routes and database writes. Validate input on the server and show useful errors. Use fictional data. Manual refresh is fine. Skip sign-in and live updates.
+The app implements this workflow through its frontend and Vercel API functions. Validate input on the server and show useful errors. Use fictional data. Manual refresh is fine. Skip sign-in and live updates.
 
-## 4. Deploy and check the full app
+## 4. Deploy to Vercel with Turso
 
-Use Vercel or another host. You may adapt the starter's server and database for your host. Deploy the frontend, backend and persistent storage. The starter's local SQLite file is for local development. On Vercel, use a hosted database such as [Turso](https://vercel.com/marketplace/tursocloud/database). Keep secrets in server-side environment variables and out of Git, browser code and recordings.
+Create a Turso database and obtain its database URL and an auth token using the [Turso CLI](https://docs.turso.tech/cli) or Turso dashboard. For example:
+
+```sh
+turso db create campus-helpdesk
+turso db show campus-helpdesk --url
+turso db tokens create campus-helpdesk
+```
+
+Copy the printed URL and token into the Vercel project settings as environment variables for **Production**, and for **Preview** if you want preview deployments to use a database:
+
+- `TURSO_DATABASE_URL` — the Turso database URL.
+- `TURSO_AUTH_TOKEN` — the database auth token. Keep it in Vercel's environment settings; never put the token in source code or browser code.
+
+Then:
+
+1. Import this repository into Vercel. Set **Root Directory** to the repository root and **Framework Preset** to **Other**. The committed `vercel.json` explicitly builds the root `index.html` as static content and files under `api/` as Node.js serverless functions, with API routes matched before the root page.
+2. Set the project Node.js version to 22.x or newer. Vercel installs dependencies from `package.json`/`package-lock.json`; no persistent server start command is needed. Leave any custom Output Directory override unset so it does not hide the root page or `api/` functions.
+3. Add the environment variables above and deploy. You can also deploy from a linked local checkout with `npm.cmd run deploy`; the first deployment may ask you to log in and link the Vercel project.
+4. Open the public deployment and verify ticket creation, competing claims, resolution, filters, and persistence after redeployment.
+
+Initialization is non-destructive: it creates the table if missing, adds missing columns to older schemas, and inserts sample ticket IDs 1–4 only when those IDs do not already exist. Existing Turso ticket rows are not replaced. The ignored local `desk.sqlite` is not automatically copied into Turso; if you need its current data in production, migrate/export it separately before directing users to the production app.
+
+After deploying:
 
 1. Open the live URL in a private browser window without your hosting account. A reviewer must be able to use the app without signing in or installing anything.
 2. Create a ticket. Open the same URL in a second browser session and verify that the ticket appears. Try competing claims from two tabs. Confirm the first owner stays assigned.
 3. Resolve the ticket, redeploy the app and check that the same ID, owner and resolution note remain. Keep the app available for evaluation.
-
-### Run locally and deploy on Render
-
-Use Node.js 22.13 or newer. From the project directory, run:
-
-```powershell
-npm.cmd start
-```
-
-Open `http://localhost:3030`. By default, SQLite uses `desk.sqlite` beside `server.mjs`. To use another local database file in PowerShell:
-
-```powershell
-$env:DATABASE_PATH = "C:\data\desk.sqlite"
-npm.cmd start
-```
-
-To deploy this app on Render:
-
-1. Create a **Web Service** from this repository and select the Node runtime.
-2. Set the build command to `npm install` and the start command to `npm start`.
-3. Attach a **persistent disk** to the service. Persistent disks require a paid Render web service. Set its mount path to `/var/data` and choose a suitable size.
-4. In the service's environment settings, add `DATABASE_PATH` with the value `/var/data/desk.sqlite`. Render provides `PORT`; do not set it manually. The server binds to `0.0.0.0` and uses Render's port.
-5. Deploy the service and test the public URL, ticket creation, claiming, and resolution. The SQLite file must remain under `/var/data` to persist across restarts and deploys.
-
-Render persistent disks are available to only one service instance, so keep this SQLite-backed service at one instance. Disk-backed deploys also have a short interruption while Render replaces the instance. The local `desk.sqlite` is ignored by Git and is not copied to Render; the mounted disk gets its own database and initializes sample tickets if it is empty. Transfer existing local data separately if you need it in production.
 
 ## 5. Record a 15-minute walkthrough
 

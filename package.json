@@ -7,6 +7,12 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "start": "node server.mjs"
+    "deploy": "npx --yes vercel --prod",
+    "local": "npx --yes vercel dev --local",
+    "test:turso": "node scripts/test-turso.js"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.18.0",
+    "dotenv": "^18.0.10"
   }
 }

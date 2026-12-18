@@ -318,7 +318,7 @@
     }
 
     async function loadTickets() {
-      const response = await fetch('/tickets');
+      const response = await fetch('/api/tickets');
       if (!response.ok) throw new Error('Could not load tickets. Please try again.');
       const data = await response.json();
       if (!Array.isArray(data) || data.some(ticket =>
@@ -377,7 +377,7 @@
       claimSubmit.textContent = 'Claiming...';
 
       try {
-        const response = await fetch('/claim', {
+        const response = await fetch('/api/claim', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ticketId, volunteerName: volunteerInput.value })
@@ -459,7 +459,7 @@
       resolveSubmit.textContent = 'Resolving...';
 
       try {
-        const response = await fetch('/resolve', {
+        const response = await fetch('/api/resolve', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: ticketId, resolution_note: resolutionInput.value })
@@ -517,7 +517,7 @@
       submitButton.textContent = 'Submitting...';
 
       try {
-        const response = await fetch('/tickets', {
+        const response = await fetch('/api/tickets', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ title, room })
