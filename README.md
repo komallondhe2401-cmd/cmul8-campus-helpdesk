@@ -52,6 +52,31 @@ Use Vercel or another host. You may adapt the starter's server and database for 
 2. Create a ticket. Open the same URL in a second browser session and verify that the ticket appears. Try competing claims from two tabs. Confirm the first owner stays assigned.
 3. Resolve the ticket, redeploy the app and check that the same ID, owner and resolution note remain. Keep the app available for evaluation.
 
+### Run locally and deploy on Render
+
+Use Node.js 22.13 or newer. From the project directory, run:
+
+```powershell
+npm.cmd start
+```
+
+Open `http://localhost:3030`. By default, SQLite uses `desk.sqlite` beside `server.mjs`. To use another local database file in PowerShell:
+
+```powershell
+$env:DATABASE_PATH = "C:\data\desk.sqlite"
+npm.cmd start
+```
+
+To deploy this app on Render:
+
+1. Create a **Web Service** from this repository and select the Node runtime.
+2. Set the build command to `npm install` and the start command to `npm start`.
+3. Attach a **persistent disk** to the service. Persistent disks require a paid Render web service. Set its mount path to `/var/data` and choose a suitable size.
+4. In the service's environment settings, add `DATABASE_PATH` with the value `/var/data/desk.sqlite`. Render provides `PORT`; do not set it manually. The server binds to `0.0.0.0` and uses Render's port.
+5. Deploy the service and test the public URL, ticket creation, claiming, and resolution. The SQLite file must remain under `/var/data` to persist across restarts and deploys.
+
+Render persistent disks are available to only one service instance, so keep this SQLite-backed service at one instance. Disk-backed deploys also have a short interruption while Render replaces the instance. The local `desk.sqlite` is ignored by Git and is not copied to Render; the mounted disk gets its own database and initializes sample tickets if it is empty. Transfer existing local data separately if you need it in production.
+
 ## 5. Record a 15-minute walkthrough
 
 Show your screen and narrate in your own words. Use the deployed app, your code and Git history. A webcam is optional.

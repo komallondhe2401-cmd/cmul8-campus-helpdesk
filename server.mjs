@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 const page = new URL('./index.html', import.meta.url);
-const db = new DatabaseSync(fileURLToPath(new URL('./desk.sqlite', import.meta.url)));
+const databasePath = process.env.DATABASE_PATH || fileURLToPath(new URL('./desk.sqlite', import.meta.url));
+const db = new DatabaseSync(databasePath);
 db.exec('BEGIN IMMEDIATE');
 try {
   db.exec(`
@@ -21,8 +22,9 @@ try {
   const ticketColumns = new Set(
     db.prepare('PRAGMA table_info(tickets)').all().map(column => column.name)
   );
+  const addedRoomColumn = !ticketColumns.has('room');
   const addedStatusColumn = !ticketColumns.has('status');
-  if (!ticketColumns.has('room')) {
+  if (addedRoomColumn) {
     db.exec("ALTER TABLE tickets ADD COLUMN room TEXT NOT NULL DEFAULT 'Not specified'");
   }
   if (addedStatusColumn) {
@@ -33,18 +35,22 @@ try {
   }
 
   db.exec(`
-    INSERT OR IGNORE INTO tickets (id, title, owner, status) VALUES
-      (1, 'Printer offline', NULL, 'Open'),
-      (2, 'Projector flickers', 'Mira', 'In progress'),
-      (3, 'Printer offline', NULL, 'Open'),
-      (4, 'Wi-Fi drops in Room 6', NULL, 'Open');
-    UPDATE tickets
-    SET room = 'Room 6'
-    WHERE id = 4 AND (room IS NULL OR trim(room) = '' OR room = 'Not specified');
-    UPDATE tickets
-    SET room = 'Not specified'
-    WHERE room IS NULL OR trim(room) = '';
+    INSERT OR IGNORE INTO tickets (id, title, owner, room, status) VALUES
+      (1, 'Printer offline', NULL, 'Not specified', 'Open'),
+      (2, 'Projector flickers', 'Mira', 'Not specified', 'In progress'),
+      (3, 'Printer offline', NULL, 'Not specified', 'Open'),
+      (4, 'Wi-Fi drops in Room 6', NULL, 'Room 6', 'Open');
   `);
+  if (addedRoomColumn) {
+    db.exec(`
+      UPDATE tickets
+      SET room = 'Room 6'
+      WHERE id = 4 AND (room IS NULL OR trim(room) = '' OR room = 'Not specified');
+      UPDATE tickets
+      SET room = 'Not specified'
+      WHERE room IS NULL OR trim(room) = '';
+    `);
+  }
   if (addedStatusColumn) {
     db.exec(`
       UPDATE tickets
@@ -72,6 +78,8 @@ async function readBody(req) {
   }
   return JSON.parse(body);
 }
+
+const port = Number(process.env.PORT || 3030);
 
 createServer(async (req, res) => {
   const path = new URL(req.url, 'http://localhost').pathname;
@@ -182,4 +190,6 @@ createServer(async (req, res) => {
     console.error(error);
     json(res, 500, {error: 'Server error'});
   }
-}).listen(3030, '127.0.0.1', () => console.log('Open http://127.0.0.1:3030'));
+}).listen(port, '0.0.0.0', () => {
+  console.log(`Campus Help Desk listening on 0.0.0.0:${port}`);
+});
